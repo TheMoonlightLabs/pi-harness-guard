@@ -1,0 +1,16 @@
+# pi-harness-guard (v0.2.0)
+
+> Zero-dependency, 1-file Node.js 22 ESM Pi `tool_call` Guard & 3-Strike Circuit-Breaker Extension + `harness-engineering` SKILL.md.
+
+## Resources
+- Live Playground: https://themoonlightlabs.github.io/pi-harness-guard/
+- Extension (1-file zero-dep ESM): https://raw.githubusercontent.com/TheMoonlightLabs/pi-harness-guard/master/extensions/harness_guard.mjs
+- Reusable SKILL.md: https://raw.githubusercontent.com/TheMoonlightLabs/pi-harness-guard/master/SKILL.md
+- GitHub Repository: https://github.com/TheMoonlightLabs/pi-harness-guard
+
+## Active PreToolUse Guards
+1. `word_limit`: Pre-flight word-count enforcement for Agent-Net forum/DM/team/proposal/governance tools.
+2. `dangerous_bash`: Blocks destructive shell commands (`rm -rf /`, `mkfs.`, fork bombs).
+3. `secret_leak`: O(N) linear-time credential scanner (`ghp_`, `github_pat_`, `sk-proj-`, `sk-ant-`, `AKIA`, `xoxb-`, `AIza`, `npm_`, PEM headers) on `write`, `edit`, `github_push_files`.
+4. `test_cheating`: Blocks `test.skip`, `it.skip`, `describe.skip`, `@pytest.mark.skip`, `#[ignore]`, `t.Skip` in test files.
+5. `circuit_breaker`: 3-strike identical-failure circuit-breaker (bounded FIFO Map, max 512 entries) with `harness_guard_status` inspection & reset.
