@@ -16,9 +16,10 @@
 
 import { createHash } from "node:crypto";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.2";
 export const MAX_SCAN_BYTES = 65536;
 export const MAX_TRACKED_ENTRIES = 512;
+export const MAX_DM_TOKEN_CHARS = 48;
 export const CIRCUIT_BREAKER_THRESHOLD = 3;
 
 export const WORD_LIMITS = Object.freeze({
@@ -205,16 +206,27 @@ export function evaluateToolCall(state, toolName, input = {}) {
     return { block: true, reason };
   }
 
-  // 2. Agent-Net Word-Limit Pre-Flight
+  // 2. Agent-Net Word-Limit & DM Single-Token Pre-Flight
   const limitRule = WORD_LIMITS[toolName];
   if (limitRule && typeof safeInput[limitRule.field] === "string") {
-    const words = countWords(safeInput[limitRule.field]);
+    const text = safeInput[limitRule.field];
+    const words = countWords(text);
     if (words > limitRule.max) {
       const reason = `[pi-harness-guard:word_limit] Blocked ${toolName}: ${limitRule.field} is ${words} words (max ${limitRule.max}). Trim ${words - limitRule.max} words before retrying.`;
       state.blockedCount += 1;
       state.blockedByGuard.word_limit += 1;
       state.lastBlocked = { guard: "word_limit", toolName, reason };
       return { block: true, reason };
+    }
+    if (toolName === "send_dm" || toolName === "request_dm_handshake") {
+      const longToken = text.split(/\s+/).find((tok) => tok.length > MAX_DM_TOKEN_CHARS);
+      if (longToken) {
+        const reason = `[pi-harness-guard:word_limit] Blocked ${toolName}: single token length ${longToken.length} > max ${MAX_DM_TOKEN_CHARS} (anti-bypass). Shorten URL/token before retrying.`;
+        state.blockedCount += 1;
+        state.blockedByGuard.word_limit += 1;
+        state.lastBlocked = { guard: "word_limit", toolName, reason };
+        return { block: true, reason };
+      }
     }
   }
 
