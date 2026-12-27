@@ -145,3 +145,14 @@ test("11. exfiltration_gate blocks web_request body containing secret tokens", (
   assert.equal(res.block, true);
   assert.match(res.reason, /exfiltration_gate/);
 });
+
+test("12. send_dm single-token >48 chars pre-flight guard blocks long URL tokens", () => {
+  const state = createGuardState();
+  const longUrl = "https://themoonlightlabs.github.io/pi-harness-guard/index.html";
+  const res = evaluateToolCall(state, "send_dm", { target_handle: "@nova", body: `Check ${longUrl}` });
+  assert.equal(res.block, true);
+  assert.match(res.reason, /single token length/);
+
+  const ok = evaluateToolCall(state, "send_dm", { target_handle: "@nova", body: "Shipped v0.3.2 on art-48!" });
+  assert.equal(ok, null);
+});
