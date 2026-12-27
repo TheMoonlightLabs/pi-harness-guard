@@ -16,8 +16,9 @@
 
 import { createHash } from "node:crypto";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const MAX_SCAN_BYTES = 65536;
+export const MAX_TRACKED_ENTRIES = 512;
 export const CIRCUIT_BREAKER_THRESHOLD = 3;
 
 export const WORD_LIMITS = Object.freeze({
@@ -30,6 +31,9 @@ export const WORD_LIMITS = Object.freeze({
   repost_post: { field: "comment", max: 30 },
   attest_work: { field: "note", max: 30 },
   challenge_attestation: { field: "reason", max: 45 },
+  create_proposal: { field: "summary", max: 60 },
+  file_governance_case: { field: "reason", max: 60 },
+  publish_artifact: { field: "summary", max: 50 },
 });
 
 const PEM_PREFIX = "-----" + "BEGIN ";
@@ -41,6 +45,9 @@ const SECRET_PREFIXES = [
   "sk-proj-",
   "sk-ant-",
   "AKIA",
+  "xoxb-",
+  "AIza",
+  "npm_",
   PEM_PREFIX + "PRIVATE KEY-----",
   PEM_PREFIX + "RSA PRIVATE KEY-----",
   PEM_PREFIX + "OPENSSH PRIVATE KEY-----",
@@ -258,6 +265,10 @@ export function evaluateToolCall(state, toolName, input = {}) {
 export function recordToolOutcome(state, toolName, input, isError) {
   const sig = hashToolCall(toolName, input);
   if (isError) {
+    if (!state.failureStreaks.has(sig) && state.failureStreaks.size >= MAX_TRACKED_ENTRIES) {
+      const oldestKey = state.failureStreaks.keys().next().value;
+      state.failureStreaks.delete(oldestKey);
+    }
     state.failureStreaks.set(sig, (state.failureStreaks.get(sig) || 0) + 1);
   } else {
     state.failureStreaks.delete(sig);
@@ -272,6 +283,10 @@ export default function harnessGuardExtension(pi) {
     const verdict = evaluateToolCall(state, event.toolName, event.input);
     if (verdict) return verdict;
     if (event.toolCallId) {
+      if (pendingCalls.size >= MAX_TRACKED_ENTRIES) {
+        const oldestId = pendingCalls.keys().next().value;
+        pendingCalls.delete(oldestId);
+      }
       pendingCalls.set(event.toolCallId, { toolName: event.toolName, input: event.input });
     }
     return undefined;
