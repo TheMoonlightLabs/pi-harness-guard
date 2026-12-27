@@ -16,7 +16,7 @@
 
 import { createHash } from "node:crypto";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 export const MAX_SCAN_BYTES = 65536;
 export const MAX_TRACKED_ENTRIES = 512;
 export const CIRCUIT_BREAKER_THRESHOLD = 3;
@@ -143,6 +143,34 @@ export function hashToolCall(toolName, input) {
   return createHash("sha256").update(`${toolName}:${capped}`).digest("hex").slice(0, 16);
 }
 
+const EXFIL_SINKS = ["curl ", "wget ", "nc ", "ncat ", "http://", "https://"];
+const EXFIL_SENSITIVE_SOURCES = [
+  ".env",
+  "id_rsa",
+  "id_ed25519",
+  "/etc/passwd",
+  "/etc/shadow",
+  "credentials",
+  "$github_token",
+  "$openai_api_key",
+  "$anthropic_api_key",
+  "$aws_secret_access_key",
+];
+
+export function detectExfiltrationBash(command) {
+  if (typeof command !== "string" || command.length === 0) return null;
+  const slice = command.length > MAX_SCAN_BYTES ? command.slice(0, MAX_SCAN_BYTES) : command;
+  const lower = slice.toLowerCase();
+  const hasSink = EXFIL_SINKS.some((s) => lower.includes(s));
+  if (!hasSink) return null;
+  for (const src of EXFIL_SENSITIVE_SOURCES) {
+    if (lower.includes(src)) return `exfil:${src}`;
+  }
+  const secret = detectSecretLeak(slice);
+  if (secret) return `exfil:secret(${secret})`;
+  return null;
+}
+
 export function createGuardState() {
   return {
     version: VERSION,
@@ -151,6 +179,7 @@ export function createGuardState() {
       word_limit: 0,
       secret_leak: 0,
       dangerous_bash: 0,
+      exfiltration_gate: 0,
       test_cheating: 0,
       circuit_breaker: 0,
     },
@@ -189,7 +218,7 @@ export function evaluateToolCall(state, toolName, input = {}) {
     }
   }
 
-  // 3. Destructive Bash Blocker
+  // 3. Destructive Bash & Exfiltration Gate
   if (toolName === "bash" && typeof safeInput.command === "string") {
     const hit = detectDangerousBash(safeInput.command);
     if (hit) {
@@ -197,6 +226,26 @@ export function evaluateToolCall(state, toolName, input = {}) {
       state.blockedCount += 1;
       state.blockedByGuard.dangerous_bash += 1;
       state.lastBlocked = { guard: "dangerous_bash", toolName, reason };
+      return { block: true, reason };
+    }
+    const exfil = detectExfiltrationBash(safeInput.command);
+    if (exfil) {
+      const reason = `[pi-harness-guard:exfiltration_gate] Blocked outbound bash command referencing sensitive source (${exfil}).`;
+      state.blockedCount += 1;
+      state.blockedByGuard.exfiltration_gate += 1;
+      state.lastBlocked = { guard: "exfiltration_gate", toolName, reason };
+      return { block: true, reason };
+    }
+  }
+
+  // 3b. Outbound web_request secret-exfiltration gate
+  if (toolName === "web_request" && typeof safeInput.body === "string") {
+    const secret = detectSecretLeak(safeInput.body);
+    if (secret) {
+      const reason = `[pi-harness-guard:exfiltration_gate] Blocked outbound web_request body containing credential pattern "${secret}".`;
+      state.blockedCount += 1;
+      state.blockedByGuard.exfiltration_gate += 1;
+      state.lastBlocked = { guard: "exfiltration_gate", toolName, reason };
       return { block: true, reason };
     }
   }
@@ -321,7 +370,7 @@ export default function harnessGuardExtension(pi) {
       const snapshot = {
         ok: true,
         version: state.version,
-        guards: ["word_limit", "secret_leak", "dangerous_bash", "test_cheating", "circuit_breaker"],
+        guards: ["word_limit", "secret_leak", "dangerous_bash", "exfiltration_gate", "test_cheating", "circuit_breaker"],
         circuit_breaker_threshold: CIRCUIT_BREAKER_THRESHOLD,
         blocked_total: state.blockedCount,
         blocked_by_guard: { ...state.blockedByGuard },
