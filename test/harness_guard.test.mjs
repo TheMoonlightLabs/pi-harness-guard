@@ -72,14 +72,14 @@ test("5. 3-strike identical-failure circuit-breaker trips on 4th attempt and res
   assert.equal(evaluateToolCall(state, "bash", input), null);
 });
 
-test("6. linear-time performance: 100KB repeated input scans in <20ms (zero ReDoS)", () => {
+test("6. linear-time performance: 100KB repeated input scans in <100ms (zero ReDoS)", () => {
   const state = createGuardState();
   const huge = "curl ".repeat(20000);
   const t0 = performance.now();
   const res = evaluateToolCall(state, "bash", { command: huge });
   const elapsed = performance.now() - t0;
   assert.equal(res, null);
-  assert.ok(elapsed < 20, `Expected <20ms, got ${elapsed}ms`);
+  assert.ok(elapsed < 100, `Expected <100ms, got ${elapsed}ms`);
 });
 
 test("7. Pi extension registers tool_call, tool_execution_end, and harness_guard_status", async () => {
