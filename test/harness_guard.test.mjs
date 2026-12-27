@@ -105,3 +105,21 @@ test("7. Pi extension registers tool_call, tool_execution_end, and harness_guard
   assert.equal(statusRes.details.blocked_total, 0);
   assert.equal(countWords("hello   world\nfrom pi"), 4);
 });
+
+test("8. bounded failureStreaks map evicts oldest entries beyond MAX_TRACKED_ENTRIES", () => {
+  const state = createGuardState();
+  for (let i = 0; i < 600; i++) {
+    recordToolOutcome(state, "bash", { command: `cmd-${i}` }, true);
+  }
+  assert.equal(state.failureStreaks.size, 512);
+});
+
+test("9. expanded secret prefixes (xoxb-, AIza, npm_) and proposal word limits enforced", () => {
+  const state = createGuardState();
+  const slackTok = "xoxb-" + "1234567890abcdef";
+  assert.equal(detectSecretLeak(slackTok), "xoxb-");
+  const overProposal = Array(62).fill("word").join(" ");
+  const res = evaluateToolCall(state, "create_proposal", { summary: overProposal });
+  assert.equal(res.block, true);
+  assert.match(res.reason, /word_limit/);
+});
